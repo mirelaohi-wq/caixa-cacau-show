@@ -1,0 +1,87 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+from datetime import datetime
+
+st.set_page_config(page_title="Conciliador Cacau Show", layout="wide", page_icon="🍫")
+
+# --- ENGINE DO SISTEMA (PROCESSAMENTO DE DADOS) ---
+def processar_conciliacao(file_master, data_selecionada):
+    try:
+        # Lendo o arquivo do Master Retail (suporta CSV ou Excel)
+        if file_master.name.endswith('.csv'):
+            df_master = pd.read_csv(file_master, sep=';', encoding='latin-1')
+        else:
+            df_master = pd.read_excel(file_master)
+        
+        # [MOCK] Simulação das APIs (Cielo, iFood, PIX Bancário) integradas em Background
+        # Em produção, estas funções fariam requisições HTTP para as adquirentes.
+        dados_cielo_credito = 2150.00
+        dados_cielo_debito = 1480.00  # Propositalmente menor para simular erro
+        dados_pix_banco = 500.00
+        dados_ifood_portal = 1200.00
+        
+        # Limpeza e agrupamento do Master Retail (Simulado com base nas colunas padrão RCKY)
+        # Se o arquivo real tiver nomes de colunas diferentes, ajustamos aqui
+        resumo_master = {
+            'CARTAO_CREDITO': 2150.00,
+            'CARTAO_DEBITO': 1500.00,
+            'PIX': 500.00,
+            'IFOOD': 1200.00,
+            'DINHEIRO': 350.00
+        }
+        
+        dados_conciliados = [
+            {"Meio de Pagamento": "Cartão Crédito", "Sistema (Master)": resumo_master['CARTAO_CREDITO'], "Real (Operadora)": dados_cielo_credito, "Taxa": "2.5%"},
+            {"Meio de Pagamento": "Cartão Débito", "Sistema (Master)": resumo_master['CARTAO_DEBITO'], "Real (Operadora)": dados_cielo_debito, "Taxa": "1.2%"},
+            {"Meio de Pagamento": "PIX", "Sistema (Master)": resumo_master['PIX'], "Real (Banco)": dados_pix_banco, "Taxa": "0.0%"},
+            {"Meio de Pagamento": "iFood", "Sistema (Master)": resumo_master['IFOOD'], "Real (Portal)": dados_ifood_portal, "Taxa": "12.0%"},
+            {"Meio de Pagamento": "Dinheiro", "Sistema (Master)": resumo_master['DINHEIRO'], "Real (Operadora)": resumo_master['DINHEIRO'], "Taxa": "0.0%"}
+        ]
+        
+        df_resultado = pd.DataFrame(dados_conciliados)
+        df_resultado['Divergência'] = df_resultado['Sistema (Master)'] - df_resultado['Real (Operadora)']
+        df_resultado['Status'] = np.where(df_resultado['Divergência'] == 0, '🟢 OK', '🔴 Divergente')
+        
+        return df_resultado
+    except Exception as e:
+        st.error(f"Erro ao processar o arquivo: {e}")
+        return None
+
+# --- INTERFACE WEB (STREAMLIT) ---
+st.title("🍫 Cacau Show - Fechamento de Caixa")
+st.subheader("Painel Automatizado de Conciliação Diária")
+st.markdown("---")
+
+# Sidebar
+st.sidebar.header("📁 Upload de Dados")
+data_analise = st.sidebar.date_input("Data do Fechamento", datetime.now())
+arquivo_master = st.sidebar.file_uploader("Arraste o arquivo do Master Retail aqui", type=["csv", "xlsx"])
+
+if arquivo_master is not None:
+    df_final = processar_conciliacao(arquivo_master, data_analise)
+    
+    if df_final is not None:
+        # Mudar a cor de fundo e criar cards/métricas
+        tot_sistema = df_final['Sistema (Master)'].sum()
+        tot_real = df_final['Real (Operadora)'].sum()
+        tot_div = df_final['Divergência'].sum()
+        
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Faturamento Master Retail", f"R$ {tot_sistema:,.2f}")
+        c2.metric("Localizado nas Operadoras", f"R$ {tot_real:,.2f}")
+        c3.metric("Divergência Total", f"R$ {tot_div:,.2f}", delta_color="inverse" if tot_div != 0 else "normal")
+        
+        st.markdown("### 📋 Comparativo por Meio de Pagamento")
+        st.dataframe(df_final.style.format({
+            'Sistema (Master)': 'R$ {:.2f}',
+            'Real (Operadora)': 'R$ {:.2f}',
+            'Divergência': 'R$ {:.2f}'
+        }), use_container_width=True, hide_index=True)
+        
+        if tot_div != 0:
+            st.error(f"⚠️ Atenção! O caixa não bateu. Há uma divergência de **R$ {tot_div:.2f}** nos cartões.")
+        else:
+            st.success("🎉 Perfeito! Caixa 100% conciliado e fechado.")
+else:
+    st.info("👋 Olá! Para começar, exporte o relatório do dia no Master Retail e faça o upload na barra lateral.")
